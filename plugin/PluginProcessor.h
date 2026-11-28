@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "engine/DelayedEventQueue.h"
 #include "engine/Engine.h"
 #include "engine/Kit.h"
 #include "engine/SampleData.h"
@@ -144,6 +145,11 @@ private:
     // nach dem Leeren der FIFO für jeden gesetzten Slot zusätzlich ein PreviewOff.
     std::array<std::atomic<bool>, kNumSlots> pendingRelease_ {};
     bool lastPanic_ = false;
+    // Pad-Quantisierung: wartende Events, Zeit seit prepareToPlay in Samples und die beim Note-On
+    // gemerkte Verzögerung je MIDI-Note (0 = sofort); nur der Audio-Thread greift zu.
+    DelayedEventQueue delayed_;
+    std::int64_t sampleClock_ = 0;
+    std::array<std::int32_t, 128> pressDelay_ {};
     // Pad, das das letzte Note-On je MIDI-Note ausgelöst hat (-1 = keins); nur der Audio-Thread greift zu.
     std::array<std::int8_t, 128> heldSlot_ = [] { std::array<std::int8_t, 128> a {}; a.fill(-1); return a; }();
     // MIDI Learn: Der Audio-Thread legt die erste Note-On in learnedNote_ ab (-1 = keine).

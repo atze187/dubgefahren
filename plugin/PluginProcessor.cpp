@@ -1,6 +1,7 @@
 #include "plugin/PluginProcessor.h"
 #include <algorithm>
 #include <cmath>
+#include "engine/PadQuantize.h"
 #include "engine/SlotFields.h"
 #include "plugin/KitFile.h"
 #include "plugin/PluginEditor.h"
@@ -93,6 +94,9 @@ void DubgefahrenProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     engine_.prepare(sampleRate, samplesPerBlock);
     lastPanic_ = false;
     heldSlot_.fill(-1);
+    delayed_.clear();
+    pressDelay_.fill(0);
+    sampleClock_ = 0;
     loadMeasurer_.reset(sampleRate, samplesPerBlock);
     audioActive_.store(true);
 }
@@ -101,6 +105,8 @@ void DubgefahrenProcessor::releaseResources()
 {
     audioActive_.store(false);
     heldSlot_.fill(-1);
+    delayed_.clear();
+    pressDelay_.fill(0);
 }
 
 void DubgefahrenProcessor::armMidiLearn()
@@ -181,8 +187,50 @@ void DubgefahrenProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
     const bool panic = cache_.panicPressed();
     if (panic && !lastPanic_)
+    {
         push(EngineEvent { EngineEvent::Type::Panic, 0, 0 });
+        delayed_.clear(); // wartende Pad-Drücke verfallen mit dem Panic
+        pressDelay_.fill(0);
+    }
     lastPanic_ = panic;
+
+    // Transport und Raster für die Pad-Quantisierung. Ohne laufenden Transport, Tempo oder Taktposition
+    // spielen Pads sofort.
+    TransportInfo transport;
+    const PadQuantize quant = cache_.padQuantize();
+    QuantizeContext qctx;
+    bool canQuantize = false;
+    if (auto* ph = getPlayHead())
+    {
+        if (const auto pos = ph->getPosition())
+        {
+            transport.isPlaying = pos->getIsPlaying();
+            if (const auto bpm = pos->getBpm())
+                transport.bpm = *bpm;
+            const auto ppq = pos->getPpqPosition();
+            if (quant != PadQuantize::Off && transport.isPlaying && ppq && pos->getBpm() && transport.bpm > 0.0)
+            {
+                qctx.ppq = *ppq;
+                qctx.barStartPpq = pos->getPpqPositionOfLastBarStart().orFallback(0.0);
+                qctx.bpm = transport.bpm;
+                qctx.sampleRate = getSampleRate();
+                if (const auto sig = pos->getTimeSignature())
+                {
+                    qctx.sigNum = sig->numerator;
+                    qctx.sigDen = sig->denominator;
+                }
+                canQuantize = qctx.sampleRate > 0.0;
+            }
+        }
+    }
+    // Ein Note-On wird nur verzögert, wenn auch sein Note-Off noch in die Warteschlange passt:
+    // so bleibt kein Pad hängen, wenn die Warteschlange voll läuft.
+    const auto roomForPress = [this] {
+        int pendingOffs = 0;
+        for (const auto d : pressDelay_)
+            pendingOffs += d > 0 ? 1 : 0;
+        return delayed_.size() + pendingOffs + 2 <= DelayedEventQueue::kCapacity;
+    };
 
     const auto& noteMap = padMapping_.noteMap();
     for (const auto meta : midi)
@@ -208,7 +256,19 @@ void DubgefahrenProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
             if (slot < 0)
                 continue;
             heldSlot_[static_cast<std::size_t>(note)] = static_cast<std::int8_t>(slot);
-            push(EngineEvent { EngineEvent::Type::NoteOn, offset, kFirstNote + slot });
+            const EngineEvent on { EngineEvent::Type::NoteOn, offset, kFirstNote + slot };
+            auto& delay = pressDelay_[static_cast<std::size_t>(note)];
+            delay = 0;
+            if (canQuantize && roomForPress())
+            {
+                auto c = qctx;
+                c.ppq += offset / c.sampleRate * c.bpm / 60.0;
+                delay = quantizeDelaySamples(quant, c);
+            }
+            if (delay > 0)
+                delayed_.push(sampleClock_ + offset + delay, on);
+            else
+                push(on);
         }
         else if (status == 0x80 || (status == 0x90 && vel == 0)) // Note-On mit Velocity 0 = Note-Off
         {
@@ -216,21 +276,22 @@ void DubgefahrenProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
             auto& held = heldSlot_[static_cast<std::size_t>(note)];
             if (held < 0)
                 continue;
-            push(EngineEvent { EngineEvent::Type::NoteOff, offset, kFirstNote + held });
+            const EngineEvent off { EngineEvent::Type::NoteOff, offset, kFirstNote + held };
+            // Das Note-Off wird um dieselbe Zeit verschoben wie sein Note-On, auch wenn sich die Einstellung änderte.
+            auto& delay = pressDelay_[static_cast<std::size_t>(note)];
+            if (!(delay > 0 && delayed_.push(sampleClock_ + offset + delay, off)))
+                push(off);
+            delay = 0;
             held = -1;
         }
     }
 
-    TransportInfo transport;
-    if (auto* ph = getPlayHead())
-    {
-        if (const auto pos = ph->getPosition())
-        {
-            transport.isPlaying = pos->getIsPlaying();
-            if (const auto bpm = pos->getBpm())
-                transport.bpm = *bpm;
-        }
-    }
+    // Fällige verzögerte Events dazumischen; die Engine verlangt nach sampleOffset sortierte Events.
+    delayed_.popDue(sampleClock_, numSamples, push);
+    for (std::size_t i = 1; i < events_.size(); ++i)
+        for (std::size_t j = i; j > 0 && events_[j - 1].sampleOffset > events_[j].sampleOffset; --j)
+            std::swap(events_[j - 1], events_[j]);
+    sampleClock_ += numSamples;
 
     for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
         buffer.clear(ch, 0, numSamples);
