@@ -62,7 +62,7 @@ juce::MidiBuffer noteMessage(int note, bool on)
 }
 } // namespace
 
-TEST_CASE("the plugin exposes 490 uniquely named parameters", "[plugin]")
+TEST_CASE("the plugin exposes 491 uniquely named parameters", "[plugin]")
 {
     juce::ScopedJuceInitialiser_GUI gui;
     DubgefahrenProcessor p;
@@ -70,8 +70,8 @@ TEST_CASE("the plugin exposes 490 uniquely named parameters", "[plugin]")
     for (auto* param : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(param))
             ids.insert(withId->paramID);
-    CHECK(p.getParameters().size() == 16 * 29 + 26);
-    CHECK(ids.size() == 490);
+    CHECK(p.getParameters().size() == 16 * 29 + 27);
+    CHECK(ids.size() == 491);
     CHECK(slotParamId(0, SlotField::Wave) == "s01_wave");
     CHECK(slotParamId(15, SlotField::FxSend) == "s16_send");
     CHECK(slotParamId(0, SlotField::Tune) == "s01_tune");
@@ -84,6 +84,10 @@ TEST_CASE("the plugin exposes 490 uniquely named parameters", "[plugin]")
     CHECK(slotSourceParamId(15) == "s16_source");
     CHECK_FALSE(p.state().getParameter("s01_source")->isAutomatable());
     CHECK(p.state().getParameter("s01_tune")->isAutomatable());
+    auto* quant = dynamic_cast<juce::AudioParameterChoice*>(p.state().getParameter(pid::padQuantize));
+    REQUIRE(quant != nullptr);
+    CHECK(quant->choices.size() == 4);
+    CHECK(quant->getIndex() == 0);
 }
 
 TEST_CASE("the phaser parameters default to Mix 0 so existing projects sound the same", "[plugin]")
