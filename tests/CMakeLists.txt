@@ -12,6 +12,7 @@ add_executable(DubgefahrenTests
     test_PadRouter.cpp
     test_NoteMap.cpp
     test_PadQuantize.cpp
+    test_DelayedEventQueue.cpp
     test_FxUnits.cpp
     test_Saturator.cpp
     test_Phaser.cpp
