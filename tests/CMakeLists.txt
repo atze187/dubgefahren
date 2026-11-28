@@ -11,6 +11,7 @@ add_executable(DubgefahrenTests
     test_GrainStretch.cpp
     test_PadRouter.cpp
     test_NoteMap.cpp
+    test_PadQuantize.cpp
     test_FxUnits.cpp
     test_Saturator.cpp
     test_Phaser.cpp
