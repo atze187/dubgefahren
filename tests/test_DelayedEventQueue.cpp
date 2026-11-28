@@ -61,3 +61,17 @@ TEST_CASE("clear empties the queue and overdue events get offset 0", "[delayedqu
     CHECK(q.size() == 0);
     CHECK(pop(q, 0, 512).empty());
 }
+
+TEST_CASE("removeIf drops matching events and keeps the order of the rest", "[delayedqueue]")
+{
+    DelayedEventQueue q;
+    q.push(100, EngineEvent { EngineEvent::Type::NoteOn, 0, 1 });
+    q.push(200, EngineEvent { EngineEvent::Type::NoteOff, 0, 2 });
+    q.push(300, EngineEvent { EngineEvent::Type::NoteOn, 0, 3 });
+    q.push(400, EngineEvent { EngineEvent::Type::NoteOff, 0, 4 });
+    q.removeIf([](const EngineEvent& e) { return e.type == EngineEvent::Type::NoteOn; });
+    const auto out = pop(q, 0, 1024);
+    REQUIRE(out.size() == 2);
+    CHECK(out[0].value == 2);
+    CHECK(out[1].value == 4);
+}

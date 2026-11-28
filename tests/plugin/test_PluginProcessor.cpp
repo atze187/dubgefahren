@@ -963,3 +963,37 @@ TEST_CASE("a full delay queue never leaves a pad hanging", "[plugin][quantize]")
         runBlock(p, head);
     CHECK(p.activeMask() == 0u);
 }
+
+TEST_CASE("a second press of a note before the first delayed press fired never hangs the pad", "[plugin][quantize]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DubgefahrenProcessor p;
+    prepare(p);
+    TestHead head;
+    p.setPlayHead(&head);
+    setParam(p, pid::padQuantize, 3.0f); // 1 Bar: das erste Note-On wartet bis ppq 4,0
+
+    runBlock(p, head, noteMessage(36, true));
+    setParam(p, pid::padQuantize, 0.0f);
+    runBlock(p, head, noteMessage(36, true)); // zweites Note-On derselben Note, jetzt ohne Quantisierung
+    runBlock(p, head, noteMessage(36, false));
+    for (int i = 3; i < 300; ++i)
+        runBlock(p, head);
+    CHECK(p.activeMask() == 0u);
+}
+
+TEST_CASE("pending presses are dropped when the transport stops", "[plugin][quantize]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DubgefahrenProcessor p;
+    prepare(p);
+    TestHead head;
+    p.setPlayHead(&head);
+    setParam(p, pid::padQuantize, 3.0f);
+
+    runBlock(p, head, noteMessage(36, true)); // wartet bis ppq 4,0
+    head.playing = false;
+    for (int i = 1; i < 200; ++i)
+        runBlock(p, head);
+    CHECK(p.activeMask() == 0u); // das wartende Note-On startet nach dem Stopp nicht mehr
+}

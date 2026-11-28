@@ -96,6 +96,8 @@ void DubgefahrenProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     heldSlot_.fill(-1);
     delayed_.clear();
     pressDelay_.fill(0);
+    pressDue_.fill(0);
+    wasPlaying_ = false;
     sampleClock_ = 0;
     loadMeasurer_.reset(sampleRate, samplesPerBlock);
     audioActive_.store(true);
@@ -107,6 +109,7 @@ void DubgefahrenProcessor::releaseResources()
     heldSlot_.fill(-1);
     delayed_.clear();
     pressDelay_.fill(0);
+    pressDue_.fill(0);
 }
 
 void DubgefahrenProcessor::armMidiLearn()
@@ -191,6 +194,7 @@ void DubgefahrenProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         push(EngineEvent { EngineEvent::Type::Panic, 0, 0 });
         delayed_.clear(); // wartende Pad-Drücke verfallen mit dem Panic
         pressDelay_.fill(0);
+        pressDue_.fill(0);
     }
     lastPanic_ = panic;
 
@@ -223,6 +227,11 @@ void DubgefahrenProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
             }
         }
     }
+    // Stoppt der Transport, verfallen wartende Note-Ons: sonst starten oder latchen sie nach dem Stopp
+    // (transportStopped hat die Latches da schon gelöst). Wartende Note-Offs bleiben, sie sind harmlos.
+    if (wasPlaying_ && !transport.isPlaying)
+        delayed_.removeIf([](const EngineEvent& e) { return e.type == EngineEvent::Type::NoteOn; });
+    wasPlaying_ = transport.isPlaying;
     // Ein Note-On wird nur verzögert, wenn auch sein Note-Off noch in die Warteschlange passt:
     // so bleibt kein Pad hängen, wenn die Warteschlange voll läuft.
     const auto roomForPress = [this] {
@@ -265,10 +274,18 @@ void DubgefahrenProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
                 c.ppq += offset / c.sampleRate * c.bpm / 60.0;
                 delay = quantizeDelaySamples(quant, c);
             }
-            if (delay > 0)
-                delayed_.push(sampleClock_ + offset + delay, on);
+            // Wartet das Note-On derselben Note noch, darf dieses nicht davor kommen (auch das Note-Off folgt dieser Zeit).
+            auto& due = pressDue_[static_cast<std::size_t>(note)];
+            const std::int64_t now = sampleClock_ + offset;
+            if (due > now && delayed_.size() < DelayedEventQueue::kCapacity)
+                delay = static_cast<int>(std::max<std::int64_t>(delay, due - now));
+            if (delay > 0 && delayed_.push(now + delay, on))
+                due = now + delay;
             else
+            {
+                delay = 0;
                 push(on);
+            }
         }
         else if (status == 0x80 || (status == 0x90 && vel == 0)) // Note-On mit Velocity 0 = Note-Off
         {

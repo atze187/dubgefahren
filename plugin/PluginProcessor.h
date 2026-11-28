@@ -150,6 +150,10 @@ private:
     DelayedEventQueue delayed_;
     std::int64_t sampleClock_ = 0;
     std::array<std::int32_t, 128> pressDelay_ {};
+    // Fälligkeit (absolutes Sample) des zuletzt verzögerten Note-On je Note: ein späteres Note-On
+    // derselben Note darf nie vor ihm kommen, sonst hängt das Pad.
+    std::array<std::int64_t, 128> pressDue_ {};
+    bool wasPlaying_ = false;
     // Pad, das das letzte Note-On je MIDI-Note ausgelöst hat (-1 = keins); nur der Audio-Thread greift zu.
     std::array<std::int8_t, 128> heldSlot_ = [] { std::array<std::int8_t, 128> a {}; a.fill(-1); return a; }();
     // MIDI Learn: Der Audio-Thread legt die erste Note-On in learnedNote_ ab (-1 = keine).

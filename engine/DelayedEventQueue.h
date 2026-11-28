@@ -47,6 +47,17 @@ public:
         size_ -= n;
     }
 
+    // Entfernt alle Events, auf die pred(EngineEvent) zutrifft; die Reihenfolge der übrigen bleibt.
+    template <class Pred>
+    void removeIf(Pred&& pred)
+    {
+        int kept = 0;
+        for (int i = 0; i < size_; ++i)
+            if (!pred(items_[static_cast<std::size_t>(i)].ev))
+                items_[static_cast<std::size_t>(kept++)] = items_[static_cast<std::size_t>(i)];
+        size_ = kept;
+    }
+
     void clear() { size_ = 0; }
     int size() const { return size_; }
 
