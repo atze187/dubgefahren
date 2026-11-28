@@ -16,7 +16,8 @@ PerformancePanel::PerformancePanel(DubgefahrenProcessor& proc)
     sweep_.attach(s, pid::perfSweep);
     target_.attach(s, pid::perfTarget);
     latchStop_.attach(s, pid::latchStop);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &pitch_, &rate_, &depth_, &sweep_, &target_, &latchStop_ })
+    quantize_.attach(s, pid::padQuantize);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &pitch_, &rate_, &depth_, &sweep_, &target_, &latchStop_, &quantize_ })
         addAndMakeVisible(*c);
 }
 
@@ -41,20 +42,21 @@ void PerformancePanel::resized()
         int x = 140;
         for (juce::Component* c : std::initializer_list<juce::Component*> { &pitch_, &rate_, &depth_, &sweep_ })
         {
-            c->setBounds(x, y, 150, kCellHeight);
-            x += 160;
+            c->setBounds(x, y, 140, kCellHeight);
+            x += 148;
         }
-        x += 20;
-        target_.setBounds(x, y, 130, kCellHeight);
-        latchStop_.setBounds(x + 150, y, 150, kCellHeight);
+        x += 16;
+        target_.setBounds(x, y, 136, kCellHeight);
+        latchStop_.setBounds(x + 144, y, 136, kCellHeight);
+        quantize_.setBounds(x + 288, y, 136, kCellHeight);
     }
     else
     {
-        // Compact (Live): zwei Zeilen zu je drei Zellen
+        // Compact (Live): drei Zeilen zu je drei Zellen
         constexpr int kGap = 10;
         const int cw = (getWidth() - 24 - 2 * kGap) / 3;
         int i = 0;
-        for (juce::Component* c : std::initializer_list<juce::Component*> { &pitch_, &rate_, &depth_, &sweep_, &target_, &latchStop_ })
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &pitch_, &rate_, &depth_, &sweep_, &target_, &latchStop_, &quantize_ })
         {
             c->setBounds(12 + (i % 3) * (cw + kGap), 26 + (i / 3) * 50, cw, kCellHeight);
             ++i;
