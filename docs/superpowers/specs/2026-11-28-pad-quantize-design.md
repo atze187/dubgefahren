@@ -28,6 +28,8 @@ Gedrückte Pads starten nicht sofort, sondern an der nächsten Rasterstelle (1/4
 - **Sofort spielen** (Verzögerung 0), wenn Quantisierung Aus, Transport steht oder keine Taktposition/BPM vorhanden ist.
 - **Unverändert:** UI-Preview (`previewPress`/`previewRelease`), MIDI-Learn, Panic (Panic leert zusätzlich die Warteschlange).
 - **Transport-Sprünge/Loop:** bereits eingereihte Events behalten ihre berechnete Sample-Zeit; kein Neuberechnen.
+- **Transport-Stopp:** wartende Note-Ons verfallen (sonst starten oder latchen sie nach dem Stopp); wartende Note-Offs bleiben. (Änderung nach dem Review; ursprünglich blieben alle Events bestehen.)
+- **Gleiche Note zweimal vor Fälligkeit:** ein späteres Note-On derselben Note wird mindestens auf die Fälligkeit des früheren gelegt, damit das Pad nicht hängt.
 
 ## Dem Builder überlassen
 - Exakte Platzierung/Beschriftung des Bedienelements, Warteschlangen-Kapazität (Vorschlag 64), Verhalten bei voller Warteschlange (Event verwerfen, nie Note-Off verlieren: dann sofort ausgeben).
