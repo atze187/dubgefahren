@@ -30,6 +30,7 @@ private:
     Knob sweep_ { u8("Sweep") };
     Choice target_ { u8("Target") };
     Choice latchStop_ { u8("Latch on Stop") };
+    Choice quantize_ { u8("Pad Quantize") };
 };
 
 } // namespace dg::ui

@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "engine/Engine.h"
 #include "engine/Kit.h"
+#include "engine/PadQuantize.h"
 #include "engine/SlotFields.h"
 
 namespace dg::pid {
@@ -32,6 +33,7 @@ inline constexpr const char* perfDepth = "perfDepth";
 inline constexpr const char* perfSweep = "perfSweep";
 inline constexpr const char* perfTarget = "perfTarget";
 inline constexpr const char* latchStop = "latchStop";
+inline constexpr const char* padQuantize = "padQuant";
 inline constexpr const char* panic = "panic";
 } // namespace dg::pid
 
@@ -44,6 +46,8 @@ constexpr int kSourceParameterVersion = 2;
 constexpr int kPhaserParameterVersion = 3;
 // Versionshinweis für die Performance-Knobs Space, Grit und Throw.
 constexpr int kMacroParameterVersion = 5;
+// Versionshinweis für die Pad-Quantisierung.
+constexpr int kPadQuantizeParameterVersion = 6;
 
 juce::String slotParamId(int slot, SlotField f);
 juce::String slotSourceParamId(int slot);
@@ -61,6 +65,7 @@ public:
     explicit ParamCache(juce::AudioProcessorValueTreeState& apvts);
     void read(EngineParams& out) const;
     bool panicPressed() const;
+    PadQuantize padQuantize() const;
 
 private:
     using Ptr = std::atomic<float>*;
@@ -71,7 +76,7 @@ private:
     Ptr reverbDecay_, reverbTone_, reverbMix_, masterVol_;
     Ptr phaserRate_, phaserDepth_, phaserMix_;
     Ptr macroSpace_, macroGrit_, macroThrow_;
-    Ptr perfPitch_, perfRate_, perfDepth_, perfSweep_, perfTarget_, latchStop_, panic_;
+    Ptr perfPitch_, perfRate_, perfDepth_, perfSweep_, perfTarget_, latchStop_, padQuantize_, panic_;
 };
 
 } // namespace dg

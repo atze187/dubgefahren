@@ -98,6 +98,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout(const 
     layout.add(makeFloat(pid::perfSweep, "Perf Sweep", -24.0f, 24.0f, 0.0f, 0.0f, "st"));
     layout.add(makeChoice(pid::perfTarget, "Perf Target", { "Focus", "All" }, 0));
     layout.add(makeChoice(pid::latchStop, "Latch on Stop", { "Keep Playing", "Release", "Stop Immediately" }, 1));
+    layout.add(makeChoice(pid::padQuantize, "Pad Quantize", { "Off", "1/4", "1/2", "1 Bar" }, 0, kPadQuantizeParameterVersion));
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid::panic, kParameterVersion }, "Panic", false));
 
     for (int s = 0; s < kNumSlots; ++s)
@@ -175,7 +176,7 @@ ParamCache::ParamCache(juce::AudioProcessorValueTreeState& apvts)
       perfPitch_(raw(apvts, pid::perfPitch)), perfRate_(raw(apvts, pid::perfRate)),
       perfDepth_(raw(apvts, pid::perfDepth)), perfSweep_(raw(apvts, pid::perfSweep)),
       perfTarget_(raw(apvts, pid::perfTarget)), latchStop_(raw(apvts, pid::latchStop)),
-      panic_(raw(apvts, pid::panic))
+      padQuantize_(raw(apvts, pid::padQuantize)), panic_(raw(apvts, pid::panic))
 {
     for (int s = 0; s < kNumSlots; ++s)
     {
@@ -220,5 +221,7 @@ void ParamCache::read(EngineParams& out) const
 }
 
 bool ParamCache::panicPressed() const { return load(panic_) > 0.5f; }
+
+PadQuantize ParamCache::padQuantize() const { return static_cast<PadQuantize>(loadIndex(padQuantize_, 3)); }
 
 } // namespace dg

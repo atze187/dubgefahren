@@ -166,6 +166,16 @@ at the bottom; the tile fills with the pad colour while the pad plays, and a blu
 selected pad. The font is the system monospace font, so the exact look differs slightly between Windows, macOS and
 Linux.
 
+## Pad quantize
+
+The *Pad Quantize* choice in the performance strip (Off, 1/4, 1/2, 1 Bar; default Off) holds a pad press
+until the next grid point of the host transport. 1/4, 1/2 and 1 Bar are fractions of a bar, using the host's
+time signature (in 4/4, 1/4 is one beat). The release is delayed by the same time, so the pad sounds exactly
+as long as you held it, even if you let go after the grid point. A press exactly on the grid plays at once.
+Pads play immediately when the transport is stopped or the host sends no tempo or position. Presses still
+waiting when the transport stops are dropped. Clicking a pad with the mouse is never quantized, so you can
+still audition sounds while the song runs.
+
 ## Kits
 
 Kit menu → factory kit, a new empty kit, or kits from the kit folder. Import/export as `.dgkit`

@@ -455,6 +455,7 @@ TEST_CASE("the effects bar is split into the live strip and the advanced strip w
     check(e->performancePanel().getBounds(), e->performancePanel().controlBounds());
     CHECK(e->livePanel().controlBounds().size() == 8);     // Space, Grit, Throw, Cutoff, Reso, Typ, Zeit, Master
     CHECK(e->advancedPanel().controlBounds().size() == 11); // Drive, 4x Delay, 3x Phaser, 3x Reverb
+    CHECK(e->performancePanel().controlBounds().size() == 7); // 4 Performance-Knobs, Target, Latch on Stop, Pad Quantize
 }
 
 TEST_CASE("the editor has three layouts with fixed base sizes", "[editor]")

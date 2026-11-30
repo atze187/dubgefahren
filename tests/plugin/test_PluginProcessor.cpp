@@ -62,7 +62,7 @@ juce::MidiBuffer noteMessage(int note, bool on)
 }
 } // namespace
 
-TEST_CASE("the plugin exposes 490 uniquely named parameters", "[plugin]")
+TEST_CASE("the plugin exposes 491 uniquely named parameters", "[plugin]")
 {
     juce::ScopedJuceInitialiser_GUI gui;
     DubgefahrenProcessor p;
@@ -70,8 +70,8 @@ TEST_CASE("the plugin exposes 490 uniquely named parameters", "[plugin]")
     for (auto* param : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(param))
             ids.insert(withId->paramID);
-    CHECK(p.getParameters().size() == 16 * 29 + 26);
-    CHECK(ids.size() == 490);
+    CHECK(p.getParameters().size() == 16 * 29 + 27);
+    CHECK(ids.size() == 491);
     CHECK(slotParamId(0, SlotField::Wave) == "s01_wave");
     CHECK(slotParamId(15, SlotField::FxSend) == "s16_send");
     CHECK(slotParamId(0, SlotField::Tune) == "s01_tune");
@@ -84,6 +84,10 @@ TEST_CASE("the plugin exposes 490 uniquely named parameters", "[plugin]")
     CHECK(slotSourceParamId(15) == "s16_source");
     CHECK_FALSE(p.state().getParameter("s01_source")->isAutomatable());
     CHECK(p.state().getParameter("s01_tune")->isAutomatable());
+    auto* quant = dynamic_cast<juce::AudioParameterChoice*>(p.state().getParameter(pid::padQuantize));
+    REQUIRE(quant != nullptr);
+    CHECK(quant->choices.size() == 4);
+    CHECK(quant->getIndex() == 0);
 }
 
 TEST_CASE("the phaser parameters default to Mix 0 so existing projects sound the same", "[plugin]")
@@ -807,4 +811,189 @@ TEST_CASE("the kit folder setting reaches every instance", "[plugin][kitfolder]"
     b.useDefaultKitFolder();
     CHECK(a.kitFolder().folder == defaultKitFolder());
     dir.deleteRecursively();
+}
+
+// --- Pad-Quantisierung ---------------------------------------------------------------------------
+
+namespace {
+// Host mit festem Tempo (120 BPM, 48 kHz): ein 512er-Block entspricht 512/48000*2 Vierteln.
+struct TestHead final : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo i;
+        i.setIsPlaying(playing);
+        i.setPpqPosition(ppq);
+        i.setBpm(120.0);
+        i.setTimeSignature(juce::AudioPlayHead::TimeSignature { 4, 4 });
+        i.setPpqPositionOfLastBarStart(0.0);
+        return i;
+    }
+    double ppq = 0.5;
+    bool playing = true;
+};
+
+constexpr double kBlockBeats = 512.0 / 48000.0 * 2.0;
+
+void runBlock(DubgefahrenProcessor& p, TestHead& head, const juce::MidiBuffer& midi = {})
+{
+    juce::AudioBuffer<float> buf(2, 512);
+    buf.clear();
+    juce::MidiBuffer m = midi;
+    p.processBlock(buf, m);
+    head.ppq += kBlockBeats;
+}
+} // namespace
+
+TEST_CASE("a pad press is delayed to the next grid point", "[plugin][quantize]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DubgefahrenProcessor p;
+    prepare(p);
+    TestHead head;
+    p.setPlayHead(&head);
+    setParam(p, pid::padQuantize, 1.0f); // 1/4: ab ppq 0,5 sind es 0,5 Schläge = 12000 Samples = Block 23
+
+    runBlock(p, head, noteMessage(36, true));
+    for (int i = 1; i < 23; ++i)
+        runBlock(p, head);
+    CHECK(p.activeMask() == 0u);
+    runBlock(p, head);
+    CHECK(p.activeMask() == 1u);
+}
+
+TEST_CASE("a note off keeps the delay of its press even after the parameter changed", "[plugin][quantize]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DubgefahrenProcessor p;
+    prepare(p);
+    TestHead head;
+    p.setPlayHead(&head);
+    setParam(p, pid::padQuantize, 1.0f);
+
+    runBlock(p, head, noteMessage(36, true));
+    runBlock(p, head);
+    setParam(p, pid::padQuantize, 0.0f);
+    runBlock(p, head, noteMessage(36, false)); // Block 2 -> Note-Off wird mit verschoben
+    for (int i = 3; i < 50; ++i)
+        runBlock(p, head);
+    CHECK(p.activeMask() == 1u); // ohne Verschiebung wäre die Stimme nach ca. Block 40 aus
+    for (int i = 50; i < 70; ++i)
+        runBlock(p, head);
+    CHECK(p.activeMask() == 0u);
+}
+
+TEST_CASE("without a usable grid a press plays immediately", "[plugin][quantize]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    SECTION("quantize off")
+    {
+        DubgefahrenProcessor p;
+        prepare(p);
+        TestHead head;
+        p.setPlayHead(&head);
+        runBlock(p, head, noteMessage(36, true));
+        CHECK(p.activeMask() == 1u);
+    }
+    SECTION("transport stopped")
+    {
+        DubgefahrenProcessor p;
+        prepare(p);
+        TestHead head;
+        head.playing = false;
+        p.setPlayHead(&head);
+        setParam(p, pid::padQuantize, 3.0f);
+        runBlock(p, head, noteMessage(36, true));
+        CHECK(p.activeMask() == 1u);
+    }
+    SECTION("no play head")
+    {
+        DubgefahrenProcessor p;
+        prepare(p);
+        setParam(p, pid::padQuantize, 3.0f);
+        processBlocks(p, 1, noteMessage(36, true));
+        CHECK(p.activeMask() == 1u);
+    }
+    SECTION("press exactly on the grid")
+    {
+        DubgefahrenProcessor p;
+        prepare(p);
+        TestHead head;
+        head.ppq = 1.0;
+        p.setPlayHead(&head);
+        setParam(p, pid::padQuantize, 1.0f);
+        runBlock(p, head, noteMessage(36, true));
+        CHECK(p.activeMask() == 1u);
+    }
+}
+
+TEST_CASE("panic discards pending delayed presses", "[plugin][quantize]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DubgefahrenProcessor p;
+    prepare(p);
+    TestHead head;
+    p.setPlayHead(&head);
+    setParam(p, pid::padQuantize, 1.0f);
+
+    runBlock(p, head, noteMessage(36, true));
+    setParam(p, pid::panic, 1.0f);
+    for (int i = 1; i < 40; ++i)
+        runBlock(p, head);
+    CHECK(p.activeMask() == 0u);
+}
+
+TEST_CASE("a full delay queue never leaves a pad hanging", "[plugin][quantize]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DubgefahrenProcessor p;
+    prepare(p);
+    TestHead head;
+    p.setPlayHead(&head);
+    setParam(p, pid::padQuantize, 1.0f);
+
+    juce::MidiBuffer burst; // 40 Drücke mit Loslassen in einem Block: mehr als die Warteschlange fasst
+    for (int i = 0; i < 40; ++i)
+    {
+        burst.addEvent(juce::MidiMessage::noteOn(1, 36, static_cast<juce::uint8>(100)), 2 * i);
+        burst.addEvent(juce::MidiMessage::noteOff(1, 36), 2 * i + 1);
+    }
+    runBlock(p, head, burst);
+    for (int i = 1; i < 120; ++i)
+        runBlock(p, head);
+    CHECK(p.activeMask() == 0u);
+}
+
+TEST_CASE("a second press of a note before the first delayed press fired never hangs the pad", "[plugin][quantize]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DubgefahrenProcessor p;
+    prepare(p);
+    TestHead head;
+    p.setPlayHead(&head);
+    setParam(p, pid::padQuantize, 3.0f); // 1 Bar: das erste Note-On wartet bis ppq 4,0
+
+    runBlock(p, head, noteMessage(36, true));
+    setParam(p, pid::padQuantize, 0.0f);
+    runBlock(p, head, noteMessage(36, true)); // zweites Note-On derselben Note, jetzt ohne Quantisierung
+    runBlock(p, head, noteMessage(36, false));
+    for (int i = 3; i < 300; ++i)
+        runBlock(p, head);
+    CHECK(p.activeMask() == 0u);
+}
+
+TEST_CASE("pending presses are dropped when the transport stops", "[plugin][quantize]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    DubgefahrenProcessor p;
+    prepare(p);
+    TestHead head;
+    p.setPlayHead(&head);
+    setParam(p, pid::padQuantize, 3.0f);
+
+    runBlock(p, head, noteMessage(36, true)); // wartet bis ppq 4,0
+    head.playing = false;
+    for (int i = 1; i < 200; ++i)
+        runBlock(p, head);
+    CHECK(p.activeMask() == 0u); // das wartende Note-On startet nach dem Stopp nicht mehr
 }
